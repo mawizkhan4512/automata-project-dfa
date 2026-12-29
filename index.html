@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DFA Lab</title>
+<style>
+:root{--bg:#eef3f1;--ink:#14302b;--card:#fff;--hi:#f2b705}
+@media(prefers-color-scheme:dark){:root{--bg:#10201d;--ink:#e4efec;--card:#19302b;--hi:#b98900}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px system-ui,sans-serif}
+main{max-width:640px;margin:auto;padding:16px}
+label{display:block;margin:10px 0}
+input,textarea,select{display:block;box-sizing:border-box;width:100%;padding:8px;font:inherit;background:var(--card);color:var(--ink);border:1px solid var(--ink);border-radius:4px}
+.row{display:flex;gap:8px}
+button{flex:1;padding:10px;font:inherit;font-weight:600;background:var(--ink);color:var(--bg);border:0;border-radius:4px;cursor:pointer}
+#result{font-size:1.2rem;font-weight:700}
+#tape{display:flex;flex-wrap:wrap;gap:4px}
+#tape span{border:1px solid var(--ink);padding:6px 12px}
+#tape .on{background:var(--hi)}
+svg{width:100%}
+svg circle,svg path{fill:none;stroke:var(--ink);stroke-width:2}
+svg circle.on{fill:var(--hi)}
+svg text{fill:var(--ink);text-anchor:middle;dominant-baseline:middle;font-size:15px}
+marker path{fill:var(--ink)}
+</style>
+</head>
+<body>
+<main>
+<h1>DFA Lab</h1>
+<p>Apni DFA banao aur string ko step by step chalao.</p>
+<label>Example
+<select id="ex">
+<option value="01">Ends with "01"</option>
+<option value="even">Even number of 0s</option>
+<option value="ab">Contains "ab"</option>
+</select></label>
+<label>States (comma se) <input id="states"></label>
+<label>Alphabet <input id="alpha"></label>
+<label>Start state <input id="start"></label>
+<label>Accept states <input id="accept"></label>
+<label>Transitions (har line: from,symbol,to)<textarea id="trans" rows="7"></textarea></label>
+<label>Test string <input id="str"></label>
+<div class="row"><button id="run">Run</button><button id="step">Step</button><button id="reset">Reset</button></div>
+<p id="result" role="status"></p>
+<div id="tape"></div>
+<svg id="graph" viewBox="0 0 440 440" role="img" aria-label="DFA diagram"></svg>
+<ol id="log"></ol>
+</main>
+<script>
+// DFA = (Q, Sigma, delta, q0, F)
+function buildDFA(f) {
+  const list = s => s.split(',').map(x => x.trim()).filter(Boolean);
+  const d = { states: list(f.states), alpha: list(f.alpha), start: f.start.trim(), accept: list(f.accept), delta: {} };
+  const has = q => d.states.includes(q);
+  if (!d.states.length || !d.alpha.length) throw Error('States aur alphabet likho.');
+  if (d.alpha.some(a => a.length !== 1)) throw Error('Har symbol aik character ka ho.');
+  if (!has(d.start)) throw Error('Start state states mein nahi hai.');
+  d.accept.forEach(q => { if (!has(q)) throw Error('Ghalat accept state: ' + q); });
+  f.trans.split('\n').filter(l => l.trim()).forEach(line => {
+    const [from, sym, to] = list(line);
+    if (!has(from) || !has(to) || !d.alpha.includes(sym)) throw Error('Ghalat transition: ' + line);
+    const key = from + ',' + sym;
+    if (key in d.delta) throw Error('DFA mein duplicate transition nahi ho sakti: ' + key);
+    d.delta[key] = to;
+  });
+  d.states.forEach(q => d.alpha.forEach(a => {
+    if (!(q + ',' + a in d.delta)) throw Error('Missing transition: ' + q + ',' + a);
+  }));
+  return d;
+}
+
+// returns the list of visited states
+function runDFA(d, str) {
+  const path = [d.start];
+  for (const c of str) {
+    if (!d.alpha.includes(c)) throw Error('Symbol alphabet mein nahi: ' + c);
+    path.push(d.delta[path[path.length - 1] + ',' + c]);
+  }
+  return path;
+}
+if (typeof module !== 'undefined') module.exports = { buildDFA, runDFA };
+</script>
+<script>
+const $ = id => document.getElementById(id);
+const FIELDS = ['states', 'alpha', 'start', 'accept', 'trans', 'str'];
+const EXAMPLES = {
+  '01': ['q0,q1,q2', '0,1', 'q0', 'q2', 'q0,0,q1\nq0,1,q0\nq1,0,q1\nq1,1,q2\nq2,0,q1\nq2,1,q0', '11001'],
+  even: ['E,O', '0,1', 'E', 'E', 'E,0,O\nE,1,E\nO,0,E\nO,1,O', '1001'],
+  ab: ['q0,q1,q2', 'a,b', 'q0', 'q2', 'q0,a,q1\nq0,b,q0\nq1,a,q1\nq1,b,q2\nq2,a,q2\nq2,b,q2', 'bbaab']
+};
+let dfa, path, pos = 0;
+
+const esc = s => s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+
+function load() {
+  pos = 0;
+  $('log').innerHTML = $('tape').innerHTML = $('graph').innerHTML = $('result').textContent = '';
+  try {
+    const f = Object.fromEntries(FIELDS.map(k => [k, $(k).value]));
+    dfa = buildDFA(f);
+    path = runDFA(dfa, f.str);
+    draw();
+  } catch (e) { dfa = null; $('result').textContent = e.message; }
+}
+
+function draw() {
+  const s = $('str').value, n = dfa.states.length, at = {};
+  dfa.states.forEach((q, i) => {
+    const a = Math.PI + 2 * Math.PI * i / n;
+    at[q] = [220 + 140 * Math.cos(a), 220 + 140 * Math.sin(a)];
+  });
+  const edges = {};
+  for (const [key, to] of Object.entries(dfa.delta)) {
+    const [from, sym] = key.split(',');
+    (edges[from + '|' + to] ||= []).push(sym);
+  }
+  let svg = '<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z"/></marker></defs>';
+  for (const [key, syms] of Object.entries(edges)) {
+    const [f, t] = key.split('|'), [x1, y1] = at[f], [x2, y2] = at[t];
+    let d, lx, ly;
+    if (f === t) {
+      const a = Math.atan2(y1 - 220, x1 - 220);
+      const p = (r, o) => [x1 + r * Math.cos(a + o), y1 + r * Math.sin(a + o)];
+      d = `M${p(24, -.5)}C${p(75, -.6)} ${p(75, .6)} ${p(24, .5)}`;
+      [lx, ly] = p(68, 0);
+    } else {
+      const len = Math.hypot(x2 - x1, y2 - y1), ux = (x2 - x1) / len, uy = (y2 - y1) / len;
+      const cx = (x1 + x2) / 2 + uy * 40, cy = (y1 + y2) / 2 - ux * 40;
+      const trim = (x, y) => { const l = Math.hypot(cx - x, cy - y); return [x + (cx - x) / l * 25, y + (cy - y) / l * 25]; };
+      d = `M${trim(x1, y1)}Q${cx},${cy} ${trim(x2, y2)}`;
+      lx = (x1 + x2) / 2 + uy * 30; ly = (y1 + y2) / 2 - ux * 30;
+    }
+    svg += `<path d="${d}" marker-end="url(#a)"/><text x="${lx}" y="${ly}">${esc(syms.join(','))}</text>`;
+  }
+  dfa.states.forEach(q => {
+    const [x, y] = at[q];
+    svg += `<circle data-q="${esc(q)}" cx="${x}" cy="${y}" r="24"/>`;
+    if (dfa.accept.includes(q)) svg += `<circle cx="${x}" cy="${y}" r="19"/>`;
+    svg += `<text x="${x}" y="${y}">${esc(q)}</text>`;
+    if (q === dfa.start) svg += `<path d="M${x - 55},${y}L${x - 25},${y}" marker-end="url(#a)"/>`;
+  });
+  $('graph').innerHTML = svg;
+  $('tape').innerHTML = [...s].map(c => `<span>${esc(c)}</span>`).join('');
+  show();
+}
+
+function show() {
+  const s = $('str').value, q = path[pos];
+  document.querySelectorAll('circle[data-q]').forEach(c => c.classList.toggle('on', c.dataset.q === q));
+  [...$('tape').children].forEach((el, i) => el.classList.toggle('on', i === pos));
+  $('log').innerHTML = [...s].slice(0, pos).map((c, i) => `<li>${esc(path[i])} --${esc(c)}--> ${esc(path[i + 1])}</li>`).join('');
+  $('result').textContent = pos < s.length ? 'Current state: ' + q : (dfa.accept.includes(q) ? 'ACCEPTED ✓' : 'REJECTED ✗');
+}
+
+function example() {
+  FIELDS.forEach((k, i) => $(k).value = EXAMPLES[$('ex').value][i]);
+  load();
+}
+$('ex').onchange = example;
+FIELDS.forEach(k => $(k).oninput = load);
+$('run').onclick = () => { load(); if (dfa) { pos = path.length - 1; show(); } };
+$('step').onclick = () => { if (dfa && pos < path.length - 1) { pos++; show(); } };
+$('reset').onclick = load;
+example();
+</script>
+</body>
+</html>
